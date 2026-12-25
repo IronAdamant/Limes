@@ -1,0 +1,26 @@
+# Limes: pure-std, zero-external-dependency Rust Trust-Boundary & TCB Axiom Ledger.
+[package]
+name = "limes"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.83"
+license = "MIT"
+publish = false
+description = "Zero-dependency std-only Rust Trust-Boundary & TCB Axiom Ledger, transitive taint-graph analyzer, monotonic TCB ratchet, and read-only MCP server."
+readme = "README.md"
+autobins = false
+default-run = "limes"
+
+[dependencies]
+
+[dev-dependencies]
+
+[build-dependencies]
+
+[[bin]]
+name = "limes"
+path = "src/main.rs"
+
+[[bin]]
+name = "limes-mcp"
+path = "src/bin/limes-mcp.rs"

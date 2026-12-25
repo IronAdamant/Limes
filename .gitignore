@@ -1,0 +1,5 @@
+/target/
+/.limes/
+**/*.rs.bk
+*.swp
+.DS_Store
