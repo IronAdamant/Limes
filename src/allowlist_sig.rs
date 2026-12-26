@@ -427,10 +427,40 @@ fn expand_trusted_win_vars(raw: &str, sys_root: &Path) -> Option<String> {
 }
 
 #[cfg(unix)]
-fn os_account_home_inner() -> Option<PathBuf> {
+fn trusted_unix_sys_bin(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(canon) = fs::canonicalize(path) else {
+        return false;
+    };
+    let Ok(meta) = fs::metadata(&canon) else {
+        return false;
+    };
+    meta.is_file()
+        && meta.uid() == 0
+        && (meta.mode() & 0o022) == 0
+        && (meta.mode() & 0o111) != 0
+        && canon
+            .parent()
+            .and_then(|p| fs::metadata(p).ok())
+            .is_some_and(|pm| pm.is_dir() && (pm.mode() & 0o002) == 0)
+}
+
+#[cfg(unix)]
+fn unix_real_uid() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if let Ok(status) = fs::read_to_string("/proc/self/status") {
+        if let Some(uid) = status
+            .lines()
+            .find_map(|l| l.strip_prefix("Uid:"))
+            .and_then(|r| r.split_whitespace().next())
+            .filter(|u| !u.is_empty() && u.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Some(uid.to_string());
+        }
+    }
     let id_bin = ["/usr/bin/id", "/bin/id"]
         .into_iter()
-        .find(|p| check_ancestors_no_symlinks(Path::new(p), true).is_ok())?;
+        .find(|p| trusted_unix_sys_bin(Path::new(p)))?;
     let out = Command::new(id_bin)
         .arg("-u")
         .env_clear()
@@ -439,20 +469,23 @@ fn os_account_home_inner() -> Option<PathBuf> {
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let uid = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if uid.is_empty() || !uid.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
+    let uid = out
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())?;
+    (!uid.is_empty() && uid.bytes().all(|b| b.is_ascii_digit())).then_some(uid)
+}
+
+#[cfg(unix)]
+fn os_account_home_inner() -> Option<PathBuf> {
+    let uid = unix_real_uid()?;
     if let Ok(passwd) = fs::read_to_string("/etc/passwd") {
         if let Some(home) = parse_passwd_home(&passwd, &uid) {
             return Some(home);
         }
     }
     #[cfg(target_os = "macos")]
-    if check_ancestors_no_symlinks(Path::new("/usr/bin/dscacheutil"), true).is_ok() {
+    if trusted_unix_sys_bin(Path::new("/usr/bin/dscacheutil")) {
         if let Ok(dc) = Command::new("/usr/bin/dscacheutil")
             .args(["-q", "user", "-a", "uid", &uid])
             .env_clear()
@@ -473,7 +506,7 @@ fn os_account_home_inner() -> Option<PathBuf> {
             }
         }
     }
-    if check_ancestors_no_symlinks(Path::new("/usr/bin/getent"), true).is_ok() {
+    if trusted_unix_sys_bin(Path::new("/usr/bin/getent")) {
         if let Ok(ge) = Command::new("/usr/bin/getent")
             .args(["passwd", &uid])
             .env_clear()

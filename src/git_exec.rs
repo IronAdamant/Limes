@@ -120,6 +120,8 @@ impl GitExec {
         cmd.arg("--no-optional-locks")
             .args(["-c", "core.fsmonitor=false"])
             .args(["-c", "core.quotepath=false"])
+            .args(["-c", "gc.auto=0"])
+            .args(["-c", "maintenance.auto=false"])
             .args(["-c", "safe.directory=*"])
             .current_dir(&clean_root)
             .env("GIT_OPTIONAL_LOCKS", "0")
