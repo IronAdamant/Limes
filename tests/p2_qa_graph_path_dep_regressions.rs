@@ -321,7 +321,7 @@ fn l_p2_6_receipt_and_cache_dir_reject_protected_dirs_devices_ads_and_symlinks()
 
     // Clean up symlinks before testing valid diff/warm (Law G4 refuses in-repo symlinks).
     let _ = fs::remove_file(&rec_sym);
-    let _ = fs::remove_dir(&junc_dir);
+    let _ = fs::remove_dir(&junc_dir).or_else(|_| fs::remove_file(&junc_dir));
 
     // 2. Forbidden `--cache-dir` destinations on `limes warm` and `limes ready`.
     let cache_junc = tmp.0.join("cache_junc");
@@ -406,7 +406,7 @@ fn l_p2_6_receipt_and_cache_dir_reject_protected_dirs_devices_ads_and_symlinks()
     ]);
     assert_eq!(ok_warm.exit_code, 0, "stderr={}", ok_warm.stderr);
     assert!(good_cache.join("snapshot.json").is_file());
-    let _ = fs::remove_dir(&cache_junc);
+    let _ = fs::remove_dir(&cache_junc).or_else(|_| fs::remove_file(&cache_junc));
 }
 
 #[test]

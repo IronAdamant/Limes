@@ -205,11 +205,67 @@ impl Axiom {
                 match scan_unsafe(&mut ctx, &base_mod, &scopes, i) {
                     Some(Scope::UnsafeBlock) => pending_expr_unsafe = true,
                     Some(sc) if paren_depth == 0 && bracket_depth == 0 => pending_item = Some(sc),
+                    None if (paren_depth > 0 || bracket_depth > 0)
+                        && toks.get(i + 1).is_some_and(|n| {
+                            matches!(
+                                n.kind,
+                                TokenKind::Comma
+                                    | TokenKind::Semi
+                                    | TokenKind::RParen
+                                    | TokenKind::RBracket
+                            )
+                        }) =>
+                    {
+                        let has_safety = ctx.stream.has_safety_comment_for(tok.line);
+                        let ax = ctx.emit(
+                            "macro_unsafe_body",
+                            "macro_unsafe_body",
+                            "unsafe",
+                            tok.line,
+                            &enc,
+                        );
+                        ax.unsafe_loc = 1;
+                        ax.has_safety_comment = Some(has_safety);
+                    }
                     _ => {}
                 }
             }
             if !in_use && tok.kind == TokenKind::Ident && tok.text == "extern" {
+                let before_len = ctx.out.len();
                 scan_extern_ffi(&mut ctx, i, &enc);
+                if ctx.out.len() == before_len
+                    && (paren_depth > 0 || bracket_depth > 0)
+                    && toks.get(i + 1).is_some_and(|n| {
+                        matches!(
+                            n.kind,
+                            TokenKind::Comma
+                                | TokenKind::Semi
+                                | TokenKind::RParen
+                                | TokenKind::RBracket
+                        )
+                    })
+                {
+                    let ax = ctx.emit(
+                        "ffi_boundary",
+                        "ffi_boundary",
+                        "extern",
+                        tok.line,
+                        &enc,
+                    );
+                    ax.abi_or_link = Some("extern (macro arg)".to_string());
+                }
+            }
+            if !in_use
+                && (paren_depth > 0 || bracket_depth > 0)
+                && tok.kind == TokenKind::Ident
+                && matches!(tok.ident_name(), "include" | "asm" | "global_asm" | "naked_asm")
+                && toks.get(i + 1).is_some_and(|n| n.kind == TokenKind::Comma)
+            {
+                let kw = tok.ident_name();
+                let has_safety = ctx.stream.has_safety_comment_for(tok.line);
+                let ax = ctx.emit("macro_unsafe_body", "macro_unsafe_body", kw, tok.line, &enc);
+                ax.unsafe_loc = 1;
+                ax.has_safety_comment = Some(has_safety);
             }
             if !in_use {
                 scan_escapes_and_formal(

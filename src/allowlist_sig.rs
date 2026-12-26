@@ -295,6 +295,7 @@ fn check_ancestors_no_symlinks(path: &Path, expect_file: bool) -> Result<(), Str
 }
 
 fn trusted_ssh_env() -> Vec<(String, String)> {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut out = vec![("PATH".to_string(), String::new())];
     #[cfg(windows)]
     if let Some(sys_root) = trusted_windows_system_root() {
@@ -448,6 +449,28 @@ fn os_account_home_inner() -> Option<PathBuf> {
     if let Ok(passwd) = fs::read_to_string("/etc/passwd") {
         if let Some(home) = parse_passwd_home(&passwd, &uid) {
             return Some(home);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if check_ancestors_no_symlinks(Path::new("/usr/bin/dscacheutil"), true).is_ok() {
+        if let Ok(dc) = Command::new("/usr/bin/dscacheutil")
+            .args(["-q", "user", "-a", "uid", &uid])
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+        {
+            if dc.status.success() {
+                for line in String::from_utf8_lossy(&dc.stdout).lines() {
+                    if let Some(rest) = line.strip_prefix("dir:") {
+                        let home = rest.trim();
+                        if !home.is_empty() && home.starts_with('/') {
+                            return Some(PathBuf::from(home));
+                        }
+                    }
+                }
+            }
         }
     }
     if check_ancestors_no_symlinks(Path::new("/usr/bin/getent"), true).is_ok() {

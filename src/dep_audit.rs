@@ -89,7 +89,7 @@ impl DependencyAuditor {
             .map_err(|e| e.to_string())?;
         if fail_on_symlink {
             let in_repo_syms = find_in_repo_symlinks(&union)?;
-            let bad_escapes: Vec<&str> = union
+            let bad_escapes: BTreeSet<&str> = union
                 .symlink_escapes
                 .iter()
                 .chain(union.skipped_entries.iter())

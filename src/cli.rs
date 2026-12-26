@@ -166,6 +166,9 @@ fn parse_flags(args: &[String]) -> Result<ParsedFlags, String> {
         }
         i += 1;
     }
+    if f.json && f.markdown {
+        return Err("conflicting output format flags: cannot pass both --json and --markdown".to_string());
+    }
     Ok(f)
 }
 
@@ -202,6 +205,21 @@ fn run_ready(start: &Path, opts: &ParsedFlags) -> CliOutput {
     let probe = ReadyProbe::new(opts.allow_home_root, opts.cache_dir.clone());
     match probe.probe(start) {
         Ok((json, healthy)) => emit_json(json, opts.verbose, if healthy { 0 } else { 1 }),
+        Err(msg) if opts.json => {
+            let err_json = JsonValue::object(vec![
+                ("schema_version", JsonValue::Int(1)),
+                ("tool", JsonValue::Str("limes".to_string())),
+                ("version", JsonValue::Str(env!("CARGO_PKG_VERSION").to_string())),
+                ("ready", JsonValue::Bool(false)),
+                ("health", JsonValue::Str("ERROR".to_string())),
+                ("state", JsonValue::Str("error".to_string())),
+                ("summary", JsonValue::Str(msg.clone())),
+                ("error", JsonValue::Str(msg.clone())),
+            ]);
+            let mut out = emit_json(err_json, opts.verbose, 1);
+            out.stderr = format!("error: {msg}\n");
+            out
+        }
         Err(msg) => CliOutput {
             exit_code: 1,
             stdout: String::new(),
@@ -236,10 +254,13 @@ fn run_scan(start: &Path, opts: &ParsedFlags) -> CliOutput {
 
     let expand = opts.expand;
     let allow_home = opts.allow_home_root;
+    let expand_ms = opts.wait_ms.saturating_sub(75).max(50);
     let root_owned = repo_root.clone();
 
     let bounded = ReadyProbe::run_bounded(opts.wait_ms, "limes scan", move || {
-        let scan = AxiomScanner::new(expand, allow_home).scan_workspace(&root_owned)?;
+        let scan = AxiomScanner::new(expand, allow_home)
+            .with_expand_timeout_ms(expand_ms)
+            .scan_workspace(&root_owned)?;
         let deps = DependencyAuditor::new(allow_home).audit_for_ledger(&root_owned)?;
         let prov = LedgerReporter::stamp_provenance(&root_owned);
         Ok::<_, String>((scan, deps, prov))
@@ -259,6 +280,23 @@ fn run_scan(start: &Path, opts: &ParsedFlags) -> CliOutput {
         },
         Ok(Ok(Ok((scan, deps, prov)))) => {
             let exit_code = if scan.denominator.is_valid() { 0 } else { 1 };
+            let json = LedgerReporter::scan_to_json(&scan, &deps, &prov);
+            if scan.denominator.is_valid() {
+                let graph = TaintGraph::build(&scan.sources, &scan.axioms);
+                ReadyProbe::new(opts.allow_home_root, opts.cache_dir.clone())
+                    .persist_external_state(
+                        &repo_root,
+                        "scan.json",
+                        &json,
+                        Some((
+                            scan.denominator.scanned_file_count,
+                            scan.axioms.len(),
+                            graph.nodes().len(),
+                            &prov.git_commit,
+                            &prov.git_tree,
+                        )),
+                    );
+            }
             if opts.markdown && !opts.json {
                 let md = LedgerReporter::scan_to_markdown(&scan, &deps, &prov);
                 let shaped = shape_text(&md, &compact_cfg(opts.verbose));
@@ -268,7 +306,6 @@ fn run_scan(start: &Path, opts: &ParsedFlags) -> CliOutput {
                     stderr: String::new(),
                 }
             } else {
-                let json = LedgerReporter::scan_to_json(&scan, &deps, &prov);
                 emit_json(json, opts.verbose, exit_code)
             }
         }
@@ -328,6 +365,12 @@ fn run_diff(start: &Path, opts: &ParsedFlags) -> CliOutput {
                 .and_then(|p| LedgerReporter::repo_relative_receipt(&diff.repo_root, p));
             let json =
                 LedgerReporter::diff_to_json_with_receipt(&diff, &prov, receipt_rel.as_deref());
+            ReadyProbe::new(opts.allow_home_root, opts.cache_dir.clone()).persist_external_state(
+                &diff.repo_root,
+                "diff.json",
+                &json,
+                None,
+            );
             if let Some(ref receipt_path) = opts.receipt {
                 let safe_dest =
                     match OutputPathGuard::validate_file_output(receipt_path, "--receipt") {

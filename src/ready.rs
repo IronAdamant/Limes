@@ -101,7 +101,7 @@ impl ReadyProbe {
                 "Required git binary not found in trusted OS paths.",
             )
             .with_fix("Install git in a standard OS location.")
-        } else if lock_path.is_file() {
+        } else if is_lock_fresh(&lock_path) {
             ReadyEnvelope::new(
                 "limes",
                 env!("CARGO_PKG_VERSION"),
@@ -166,19 +166,13 @@ impl ReadyProbe {
             &cache_dir.join(WARMING_LOCK_FILE),
             "warming.lock",
         )?;
-        fs::write(&lock_path, format!("pid={}\n", std::process::id())).map_err(|e| {
-            format!(
-                "failed to write warming lock '{}': {e}",
-                lock_path.display()
-            )
-        })?;
         struct LockGuard(PathBuf);
         impl Drop for LockGuard {
             fn drop(&mut self) {
                 let _ = fs::remove_file(&self.0);
             }
         }
-        let _guard = LockGuard(lock_path);
+        let _guard = acquire_warming_lock(&lock_path)?.map(LockGuard);
 
         let scan = AxiomScanner::new(false, self.allow_home_root).scan_workspace(&repo_root)?;
         // Enforce Law G4 fail-closed on subprocess errors, skipped/symlinked files,
@@ -210,7 +204,7 @@ impl ReadyProbe {
             ),
             ("axiom_count", JsonValue::Int(scan.axioms.len() as i64)),
             ("function_count", JsonValue::Int(graph.nodes().len() as i64)),
-            ("analysed_at", JsonValue::Str(format!("unix:{now_s}"))),
+            ("analysed_at", JsonValue::Str(format_iso8601_utc(now_s))),
         ]);
 
         let snap_path =
@@ -220,6 +214,56 @@ impl ReadyProbe {
         drop(_guard);
         let (json, _) = self.probe(&repo_root)?;
         Ok(json)
+    }
+
+    /// Best-effort refresh of an externalized (`LIMES_CACHE_DIR`) or already-warmed
+    /// `snapshot.json` and externalized receipt file (`scan.json` / `diff.json`) so
+    /// `limes ready` stays current and `Adsertio` can verify `limes:.limes/*.json`
+    /// without ever creating files inside an untouched repository.
+    pub fn persist_external_state(
+        &self,
+        repo_root: &Path,
+        receipt_name: &str,
+        receipt_json: &JsonValue,
+        scan_stats: Option<(usize, usize, usize, &str, &str)>,
+    ) {
+        let external_env = env::var_os("LIMES_CACHE_DIR").is_some_and(|v| !v.is_empty());
+        let Ok(cache_dir) = self.resolve_cache_dir(repo_root) else {
+            return;
+        };
+        let has_existing_snap = cache_dir.join(SNAPSHOT_FILE).is_file();
+        if !external_env && !has_existing_snap {
+            return;
+        }
+        if external_env {
+            let _ = fs::create_dir_all(&cache_dir);
+            if let Ok(rec_path) =
+                OutputPathGuard::validate_file_output(&cache_dir.join(receipt_name), receipt_name)
+            {
+                let _ = atomic_write_snapshot(&rec_path, receipt_json.to_json_pretty().as_bytes());
+            }
+        }
+        if let Some((scanned, axioms, funcs, git_commit, git_tree)) = scan_stats {
+            let now_s = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let snapshot = JsonValue::object(vec![
+                ("schema_version", JsonValue::Int(1)),
+                ("git_commit", JsonValue::Str(git_commit.to_string())),
+                ("git_tree", JsonValue::Str(git_tree.to_string())),
+                ("scanned_file_count", JsonValue::Int(scanned as i64)),
+                ("axiom_count", JsonValue::Int(axioms as i64)),
+                ("function_count", JsonValue::Int(funcs as i64)),
+                ("analysed_at", JsonValue::Str(format_iso8601_utc(now_s))),
+            ]);
+            if let Ok(snap_path) = OutputPathGuard::validate_file_output(
+                &cache_dir.join(SNAPSHOT_FILE),
+                SNAPSHOT_FILE,
+            ) {
+                let _ = atomic_write_snapshot(&snap_path, snapshot.to_json_pretty().as_bytes());
+            }
+        }
     }
 
     /// Executes a potentially long query closure within `wait_ms`.
@@ -408,6 +452,26 @@ fn probe_host_tools() -> Vec<ToolLedgerEntry> {
     vec![git_entry, expand_entry, ssh_entry]
 }
 
+fn format_iso8601_utc(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let hour = rem / 3600;
+    let min = (rem % 3600) / 60;
+    let sec = rem % 60;
+    // Howard Hinnant's civil-from-days algorithm (UTC, pure std).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if month <= 2 { 1 } else { 0 };
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{min:02}:{sec:02}Z")
+}
+
 fn atomic_write_snapshot(dest: &Path, data: &[u8]) -> Result<(), String> {
     let tmp = dest.with_extension(format!("tmp-{}", id_hex(6)));
     if let Err(e) = fs::write(&tmp, data) {
@@ -430,18 +494,74 @@ fn atomic_write_snapshot(dest: &Path, data: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+const LOCK_STALE_SECS: u64 = 60;
+
+fn is_lock_fresh(lock_path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(lock_path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return false;
+    }
+    let Ok(mtime) = meta.modified() else {
+        return true;
+    };
+    SystemTime::now()
+        .duration_since(mtime)
+        .map_or(true, |age| age < Duration::from_secs(LOCK_STALE_SECS))
+}
+
+fn acquire_warming_lock(lock_path: &Path) -> Result<Option<PathBuf>, String> {
+    use std::io::Write;
+    for attempt in 0..2 {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(lock_path)
+        {
+            Ok(mut f) => {
+                let _ = writeln!(f, "pid={}", std::process::id());
+                return Ok(Some(lock_path.to_path_buf()));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if let Ok(meta) = fs::symlink_metadata(lock_path) {
+                    if meta.file_type().is_symlink() {
+                        return Err(format!(
+                            "unsafe warming lock '{}': refusing symlink",
+                            lock_path.display()
+                        ));
+                    }
+                }
+                if !is_lock_fresh(lock_path) && attempt == 0 {
+                    let _ = fs::remove_file(lock_path);
+                    continue;
+                }
+                // Live concurrent warm owns the lock; do not remove it when we finish.
+                return Ok(None);
+            }
+            Err(e) => {
+                return Err(format!(
+                    "failed to write warming lock '{}': {e}",
+                    lock_path.display()
+                ));
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn commits_behind(repo_root: &Path, cached_commit: &str) -> Option<u64> {
     if cached_commit.len() != 40 || cached_commit.chars().all(|c| c == '0') {
         return None;
     }
-    let range = format!("{cached_commit}..HEAD");
-    let out = GitExec::run_output(repo_root, &["rev-list", "--count", &range]).ok()?;
+    let range = format!("{cached_commit}...HEAD");
+    let out = GitExec::run_output(repo_root, &["rev-list", "--left-right", "--count", &range]).ok()?;
     if !out.status.success() {
         return None;
     }
-    String::from_utf8(out.stdout)
-        .ok()?
-        .trim()
-        .parse::<u64>()
-        .ok()
+    let text = String::from_utf8(out.stdout).ok()?;
+    let mut parts = text.split_whitespace();
+    let left = parts.next()?.parse::<u64>().ok()?;
+    let right = parts.next()?.parse::<u64>().ok()?;
+    Some(if right > 0 { right } else { left })
 }

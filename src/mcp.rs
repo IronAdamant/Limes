@@ -99,7 +99,28 @@ impl McpHandler for LimesMcpHandler {
     }
 }
 
+fn reject_unknown_args(args: &JsonValue, allowed: &[&str]) -> Result<(), ToolResult> {
+    let Some(obj) = args.as_object() else {
+        return Err(ToolResult::err(
+            ErrorClass::InvalidParams,
+            "tool arguments must be a JSON object",
+        ));
+    };
+    for (k, _) in obj {
+        if !allowed.contains(&k.as_str()) {
+            return Err(ToolResult::err(
+                ErrorClass::InvalidParams,
+                format!("unknown parameter '{k}' (additionalProperties: false)"),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn handle_ready(args: &JsonValue) -> ToolResult {
+    if let Err(err) = reject_unknown_args(args, &["project_root", "allow_home_root", "verbose"]) {
+        return err;
+    }
     let allow_home = match arg_bool(args, "allow_home_root", false) {
         Ok(b) => b,
         Err(err) => return err,
@@ -124,6 +145,19 @@ fn handle_ready(args: &JsonValue) -> ToolResult {
 }
 
 fn handle_scan(args: &JsonValue) -> ToolResult {
+    if let Err(err) = reject_unknown_args(
+        args,
+        &[
+            "project_root",
+            "allow_home_root",
+            "verbose",
+            "expand",
+            "wait_ms",
+            "format",
+        ],
+    ) {
+        return err;
+    }
     let allow_home = match arg_bool(args, "allow_home_root", false) {
         Ok(b) => b,
         Err(err) => return err,
@@ -176,18 +210,47 @@ fn handle_scan(args: &JsonValue) -> ToolResult {
                     format!("law_g4_denominator_failed:{reason}"),
                 );
             }
+            let scan_json = LedgerReporter::scan_to_json(&scan, &deps, &prov);
+            let graph = TaintGraph::build(&scan.sources, &scan.axioms);
+            ReadyProbe::new(allow_home, None).persist_external_state(
+                &scan.repo_root,
+                "scan.json",
+                &scan_json,
+                Some((
+                    scan.denominator.scanned_file_count,
+                    scan.axioms.len(),
+                    graph.nodes().len(),
+                    &prov.git_commit,
+                    &prov.git_tree,
+                )),
+            );
             if format == "markdown" {
                 let md = LedgerReporter::scan_to_markdown(&scan, &deps, &prov);
                 let shaped = shape_text(&md, &mcp_compact_cfg(verbose));
                 ToolResult::ok_fenced(shaped.text)
             } else {
-                format_json_result(LedgerReporter::scan_to_json(&scan, &deps, &prov), verbose)
+                format_json_result(scan_json, verbose)
             }
         }
     }
 }
 
 fn handle_diff(args: &JsonValue) -> ToolResult {
+    if let Err(err) = reject_unknown_args(
+        args,
+        &[
+            "project_root",
+            "allow_home_root",
+            "verbose",
+            "base",
+            "staged",
+            "ratchet",
+            "expand",
+            "wait_ms",
+        ],
+    ) {
+        return err;
+    }
     let allow_home = match arg_bool(args, "allow_home_root", false) {
         Ok(b) => b,
         Err(err) => return err,
@@ -241,12 +304,44 @@ fn handle_diff(args: &JsonValue) -> ToolResult {
         Ok(Err(indexing_json)) => format_json_result(indexing_json, verbose),
         Ok(Ok(Err(msg))) => ToolResult::err(ErrorClass::Internal, msg),
         Ok(Ok(Ok((diff, prov)))) => {
-            format_json_result(LedgerReporter::diff_to_json(&diff, &prov), verbose)
+            if let Some(reason) = diff.denominator.fail_closed_reason() {
+                return ToolResult::err(
+                    ErrorClass::Internal,
+                    format!("law_g4_denominator_failed:{reason}"),
+                );
+            }
+            let diff_json = LedgerReporter::diff_to_json(&diff, &prov);
+            ReadyProbe::new(allow_home, None).persist_external_state(
+                &diff.repo_root,
+                "diff.json",
+                &diff_json,
+                Some((
+                    diff.denominator.scanned_file_count,
+                    diff.total_axioms,
+                    0,
+                    &prov.git_commit,
+                    &prov.git_tree,
+                )),
+            );
+            format_json_result(diff_json, verbose)
         }
     }
 }
 
 fn handle_taint(args: &JsonValue) -> ToolResult {
+    if let Err(err) = reject_unknown_args(
+        args,
+        &[
+            "project_root",
+            "allow_home_root",
+            "verbose",
+            "wait_ms",
+            "symbol",
+            "axiom",
+        ],
+    ) {
+        return err;
+    }
     let allow_home = match arg_bool(args, "allow_home_root", false) {
         Ok(b) => b,
         Err(err) => return err,
@@ -318,6 +413,9 @@ fn handle_taint(args: &JsonValue) -> ToolResult {
 }
 
 fn handle_audit_deps(args: &JsonValue) -> ToolResult {
+    if let Err(err) = reject_unknown_args(args, &["project_root", "allow_home_root", "verbose"]) {
+        return err;
+    }
     let allow_home = match arg_bool(args, "allow_home_root", false) {
         Ok(b) => b,
         Err(err) => return err,

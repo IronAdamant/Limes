@@ -75,6 +75,12 @@ impl AxiomScanner {
         }
     }
 
+    /// Bounds optional `cargo-expand` execution strictly to `timeout_ms`.
+    pub fn with_expand_timeout_ms(mut self, timeout_ms: u64) -> Self {
+        self.expand_timeout_ms = timeout_ms.clamp(50, 30_000);
+        self
+    }
+
     /// Scans a single Rust source file string into TCB axioms.
     pub fn scan_source(rel_path: &str, source: &str) -> Vec<Axiom> {
         Axiom::scan_source(rel_path, source)
@@ -260,7 +266,7 @@ fn resolve_binary_on_path(name: &str) -> Option<PathBuf> {
             continue;
         }
         let direct = dir.join(name);
-        if direct.is_file() {
+        if is_exec_file(&direct) {
             return Some(direct);
         }
         #[cfg(windows)]
@@ -279,6 +285,7 @@ fn invoke_expand_binary(
     args: &[&str],
     timeout_ms: u64,
 ) -> Result<ToolOutput, OsToolError> {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut env_owned = cargo_env_allowlist();
     #[cfg(windows)]
     if !env_owned
@@ -321,6 +328,7 @@ fn cargo_env_allowlist() -> Vec<(String, String)> {
         "RUSTUP_TOOLCHAIN",
         "TEMP",
         "TMP",
+        "TMPDIR",
         "ProgramData",
         "SystemDrive",
         "ComSpec",
@@ -329,6 +337,24 @@ fn cargo_env_allowlist() -> Vec<(String, String)> {
     .into_iter()
     .filter_map(|k| env::var(k).ok().map(|v| (k.to_string(), v)))
     .collect()
+}
+
+fn is_exec_file(p: &Path) -> bool {
+    let Ok(meta) = fs::metadata(p) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        (meta.permissions().mode() & 0o111) != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
 }
 
 /// Detects in-repo symlinks present in the Law G4 `git ls-files` union that
