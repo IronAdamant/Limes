@@ -245,20 +245,17 @@ impl Axiom {
                         )
                     })
                 {
-                    let ax = ctx.emit(
-                        "ffi_boundary",
-                        "ffi_boundary",
-                        "extern",
-                        tok.line,
-                        &enc,
-                    );
+                    let ax = ctx.emit("ffi_boundary", "ffi_boundary", "extern", tok.line, &enc);
                     ax.abi_or_link = Some("extern (macro arg)".to_string());
                 }
             }
             if !in_use
                 && (paren_depth > 0 || bracket_depth > 0)
                 && tok.kind == TokenKind::Ident
-                && matches!(tok.ident_name(), "include" | "asm" | "global_asm" | "naked_asm")
+                && matches!(
+                    tok.ident_name(),
+                    "include" | "asm" | "global_asm" | "naked_asm"
+                )
                 && toks.get(i + 1).is_some_and(|n| n.kind == TokenKind::Comma)
             {
                 let kw = tok.ident_name();

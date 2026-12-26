@@ -167,7 +167,9 @@ fn parse_flags(args: &[String]) -> Result<ParsedFlags, String> {
         i += 1;
     }
     if f.json && f.markdown {
-        return Err("conflicting output format flags: cannot pass both --json and --markdown".to_string());
+        return Err(
+            "conflicting output format flags: cannot pass both --json and --markdown".to_string(),
+        );
     }
     Ok(f)
 }
@@ -209,7 +211,10 @@ fn run_ready(start: &Path, opts: &ParsedFlags) -> CliOutput {
             let err_json = JsonValue::object(vec![
                 ("schema_version", JsonValue::Int(1)),
                 ("tool", JsonValue::Str("limes".to_string())),
-                ("version", JsonValue::Str(env!("CARGO_PKG_VERSION").to_string())),
+                (
+                    "version",
+                    JsonValue::Str(env!("CARGO_PKG_VERSION").to_string()),
+                ),
                 ("ready", JsonValue::Bool(false)),
                 ("health", JsonValue::Str("ERROR".to_string())),
                 ("state", JsonValue::Str("error".to_string())),

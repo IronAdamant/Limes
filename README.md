@@ -1,25 +1,37 @@
 # Limes
 
-**Standalone, zero-dependency Rust Trust-Boundary & TCB Axiom Ledger and transitive taint-graph analyzer.**
+**Track every `unsafe` block, FFI boundary, `build.rs` script, and unproved assumption in a Rust repo—and see exactly which public functions depend on them.**
 
-> **Status:** Pure-`std` standalone build complete (`v0.1.0` crate / `v0.2.2` milestone, `#![forbid(unsafe_code)]`, zero external crates, `Velum v0.3.1` embedded subset verified). See [COMPLETE_PROJECT_DOCUMENTATION.md](COMPLETE_PROJECT_DOCUMENTATION.md) and [wiki-local/spec-project.md](wiki-local/spec-project.md).
+> **Status (`v0.1.0`):** Complete, pure-`std` Rust (`limes` CLI + `limes-mcp` read-only stdio server), `#![forbid(unsafe_code)]`, zero external crates, verified against `Velum v0.3.6`. See [COMPLETE_PROJECT_DOCUMENTATION.md](COMPLETE_PROJECT_DOCUMENTATION.md) and [wiki-local/spec-project.md](wiki-local/spec-project.md).
 
 ---
 
-## Why It Matters (Plain English)
+## What It Does (Plain English)
 
-Think of **Limes** (*Latin: "fortified frontier wall"*) like an **automated border registry for every place where compiler or mathematical guarantees stop and human trust begins**:
+Think of **Limes** (*Latin: "fortified frontier wall"*) as a **border registry for everywhere Rust's safety guarantees stop and human trust takes over**:
 
-- **Every unproved assumption has a ledger line:** Every `unsafe` block/fn/impl, `extern "C"` FFI boundary, `transmute`, `get_unchecked`, raw pointer deref, inline `asm!`, `kani::assume`, `verus::assume`, `#[verifier::external_body]`, `build.rs` script, proc-macro crate, or external dependency is an **axiom** in your Trusted Computing Base (TCB). One bad axiom silently voids every downstream safety or formal guarantee.
-- **Sees the full blast radius, not just the file changed:** Limes builds a transitive TCB taint graph so you can ask *"which axioms does `public_api::decode` trust?"* (`tcb_axioms(F)`) AND *"if this `unsafe` block is wrong, which public APIs and proved functions are voided?"* (`voided_if_false(A)`).
-- **Stops silent `unsafe` smuggling in AI diffs:** `limes diff` catches newly added `unsafe` blocks, undocumented sites missing `// SAFETY:` comments, `macro_rules!` bodies containing `unsafe`, and untracked files across the complete Law G4 file union — failing closed unless backed by a `Sigillum`-signed `line_sha256` baseline entry.
-- **Not fooled by comments or string decoys:** Uses a pure-`std` comment-and-string-stripped Rust lexer (never brittle line regexes) plus optional presence-gated `cargo expand` probing for macro-generated `unsafe`.
+- **Catalogs every trust boundary in one place:** Finds every `unsafe` block/fn/impl, `extern "C"` FFI call, `transmute`, `get_unchecked`, raw pointer dereference, inline `asm!`, solver `assume`/`external_body`, `build.rs` script, proc-macro, and external crate—your **Trusted Computing Base (TCB)**.
+- **Maps the blast radius in both directions:** Builds a transitive call graph so you can answer both *"what unsafe/trusted code does `public_api::decode` rely on?"* (`limes taint --symbol`) and *"if this `unsafe` block has a bug, which public APIs are exposed?"* (`limes taint --axiom`).
+- **Catches newly smuggled `unsafe` in diffs:** `limes diff` fails closed when a branch adds new `unsafe`, omits `// SAFETY:` comments, hides `unsafe` inside `macro_rules!`, or drops untracked files into the repo—unless backed by a `Sigillum`-signed allowlist entry.
+- **Ignores comments and string decoys:** Uses a real pure-`std` Rust lexer instead of fragile regexes, plus optional `cargo expand` support when installed to catch macro-generated `unsafe`.
 
-### Everyday Examples
+### Common Workflows
 
-- **Auditing a whole workspace's TCB:** Run `limes scan --json` (or `--markdown`) to generate a deterministic TCB Axiom Ledger across tracked and untracked files.
-- **Gating a pull request or agent wave:** Run `limes diff --base HEAD --json` to fail closed if new undocumented `unsafe`, FFI, or `assume` sites appear, and list every downstream public caller affected.
-- **Verifying zero-dep purity:** Run `limes audit-deps --json` to prove `external_crates: 0` on pure-`std` repos or enumerate every external crate, `build.rs`, and `proc-macro` compile-time trust boundary on multi-dep workspaces.
+- **Inventory a repo's trust surface:** `limes scan --markdown` (or `--json`) prints a deterministic table of every trust boundary across tracked and untracked files.
+- **Gate a PR or AI-generated diff:** `limes diff --base HEAD --json` fails if undocumented or unapproved `unsafe`/FFI/`assume` sites were introduced and lists affected downstream callers.
+- **Prove zero-dependency purity:** `limes audit-deps --json` confirms `external_crates: 0` on pure-`std` repos or lists every external crate, `build.rs`, and `proc-macro` compile-time boundary.
+
+### Install from Source
+
+Requires Rust `1.83+` (zero external dependencies):
+
+```sh
+git clone https://github.com/IronAdamant/Limes && cd Limes
+cargo install --path . --locked   # installs `limes` and `limes-mcp`
+limes ready --json
+```
+
+> Everything below this line is the **Technical Reference**.
 
 ---
 
@@ -77,7 +89,7 @@ Limes is a strictly **pure-`std` Rust** binary (`rust-toolchain.toml` pinned to 
 - `[dependencies]`, `[dev-dependencies]`, and `[build-dependencies]` are all **empty**.
 - `Cargo.lock` contains strictly **`1` package** (`limes`), enforced mechanically by `tests/zero_deps.rs`.
 - `#![forbid(unsafe_code)]` at crate root — Limes itself adds **zero** `unsafe` axioms to its own TCB.
-- Shared primitives are embedded verbatim from **Velum v0.3.1** into `src/velum/` and cryptographically verified via `velum embed-check src/velum` and `tests/velum_copy.rs`.
+- Shared primitives are embedded verbatim from **Velum v0.3.6** into `src/velum/` and cryptographically verified via `velum embed-check src/velum` and `tests/velum_copy.rs`.
 - Optional `cargo expand` inspection is invoked strictly out-of-process when already installed; Limes **never** auto-installs tools.
 
 ---
@@ -105,7 +117,7 @@ Limes is a strictly **pure-`std` Rust** binary (`rust-toolchain.toml` pinned to 
 
 ## Documentation Map
 
-- [COMPLETE_PROJECT_DOCUMENTATION.md](COMPLETE_PROJECT_DOCUMENTATION.md) — Full file and planned module inventory.
+- [COMPLETE_PROJECT_DOCUMENTATION.md](COMPLETE_PROJECT_DOCUMENTATION.md) — Full file and module inventory.
 - [LLM_Development.md](LLM_Development.md) — Chronological development log and phase tracker.
 - [wiki-local/index.md](wiki-local/index.md) — Architecture diagram and complete wiki navigation.
 - [wiki-local/spec-project.md](wiki-local/spec-project.md) — Full Phase 0.0 engineering specification.

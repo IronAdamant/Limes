@@ -257,10 +257,9 @@ impl ReadyProbe {
                 ("function_count", JsonValue::Int(funcs as i64)),
                 ("analysed_at", JsonValue::Str(format_iso8601_utc(now_s))),
             ]);
-            if let Ok(snap_path) = OutputPathGuard::validate_file_output(
-                &cache_dir.join(SNAPSHOT_FILE),
-                SNAPSHOT_FILE,
-            ) {
+            if let Ok(snap_path) =
+                OutputPathGuard::validate_file_output(&cache_dir.join(SNAPSHOT_FILE), SNAPSHOT_FILE)
+            {
                 let _ = atomic_write_snapshot(&snap_path, snapshot.to_json_pretty().as_bytes());
             }
         }
@@ -555,7 +554,8 @@ fn commits_behind(repo_root: &Path, cached_commit: &str) -> Option<u64> {
         return None;
     }
     let range = format!("{cached_commit}...HEAD");
-    let out = GitExec::run_output(repo_root, &["rev-list", "--left-right", "--count", &range]).ok()?;
+    let out =
+        GitExec::run_output(repo_root, &["rev-list", "--left-right", "--count", &range]).ok()?;
     if !out.status.success() {
         return None;
     }
