@@ -3,7 +3,7 @@
 [![CI](https://github.com/IronAdamant/Limes/actions/workflows/ci.yml/badge.svg)](https://github.com/IronAdamant/Limes/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Keep a clear map of every shortcut or "trust me" spot in a Rust project so hidden risks can't sneak in unnoticed.**
+**Keep a clear map of the shortcuts and "trust me" spots in a Rust project so hidden risks can't sneak in unnoticed.**
 
 > **Want the deep technical details or using this with an AI coding tool?** Jump straight to [AGENTS.md](AGENTS.md) for exact command flags, security guarantees, schemas, and integration specs.
 
@@ -13,11 +13,11 @@
 
 The Rust programming language is famous for catching memory bugs automatically before a program ever runs. However, developers sometimes have to step outside those automatic safety rails—for example, to talk directly to the operating system, call older C code, or run build-time scripts.
 
-**Limes** (*Latin for "fortified border wall"*) keeps a clean, honest list of every single place in a project where automatic safety ends and human trust begins.
+**Limes** (*Latin for "fortified border wall"*) keeps a clean, honest list of the places in a project where Rust's automatic safety ends and human trust begins.
 
 Think of Limes as a **safety border logbook for your code**:
 
-- **Finds every "trust me" spot automatically:** Scans your project for `unsafe` code, external C/system calls, low-level memory shortcuts, build scripts (`build.rs`), code-generating macros, and third-party libraries.
+- **Maps your trust boundaries automatically:** Scans your project for `unsafe` code, external C/system calls, low-level memory shortcuts, build scripts (`build.rs`), proc-macro crates, and third-party libraries.
 - **Shows what depends on what:** Lets you ask two simple questions—*"which risky spots does this feature rely on?"* and *"if this one risky spot has a bug, which features could break?"*
 - **Stops new shortcuts from sneaking into updates:** When reviewing new edits, Limes flags any new `unsafe` code that lacks a written `// SAFETY:` explanation—and in strict ratchet mode (`--ratchet`), blocks *any* new unapproved shortcut unless a human signed off on it.
 - **Doesn't get fooled by comments or text:** Uses a real Rust code reader instead of simple text search, so words like `unsafe` inside comments or quotes never trigger false alarms.
