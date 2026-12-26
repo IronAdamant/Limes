@@ -51,6 +51,7 @@ Updated: 2026-12-26 (`v0.2.11` — Embedded `Velum v0.3.6` Core Sync: `src/velum
 | `Cargo.toml` | Single-crate package `limes` (`edition = "2021"`, empty dep tables, binaries `limes` and `limes-mcp`). | `std` only | [libraries-external.md](wiki-local/libraries-external.md) |
 | `Cargo.lock` | Locked manifest containing strictly `1` package (`limes`). | `Cargo.toml` | [libraries-external.md](wiki-local/libraries-external.md) |
 | `rust-toolchain.toml` | Pins Rust `1.83.0` toolchain. | None | [spec-project.md](wiki-local/spec-project.md) |
+| `.github/workflows/ci.yml` | 3-OS (`ubuntu-latest`, `macos-latest`, `windows-latest`) GitHub Actions CI running `fmt`, `clippy -D warnings`, `test --locked`, and `build --release --locked` on Rust `1.83.0`. | None | [spec-project.md](wiki-local/spec-project.md) |
 | `.gitignore` | Ignores `/target/`, `/.limes/`, and scratch artifacts. | None | [spec-project.md](wiki-local/spec-project.md) |
 | `LICENSE` | MIT licence text. | None | [spec-project.md](wiki-local/spec-project.md) |
 
