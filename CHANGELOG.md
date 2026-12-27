@@ -2,6 +2,12 @@
 
 All notable changes to **Limes** (Trust-Boundary & TCB Axiom Ledger and Transitive Taint-Graph Analyzer — Backend `#16`) are documented in this file.
 
+## [Unreleased] - 2026-12-28
+
+### Fixed & Updated
+- **Temp-Index Stamper & `Velum v0.3.7` Sync (`aa98fa0`):** Expanded `SUITE_TOOL_STATE_DIRS` in `src/report.rs` from 19 to 26 excluded sibling suite state directories (adding `.hub`, `.mnema`, `.stele`, `.swarmnotes`, `.swarmwork`, `.wikifier_staging`, and `_harness`, covered by `tests/mr2_regressions.rs`) and synced embedded 21-file `src/velum/` (`root.rs`) to **`Velum v0.3.7`** (`stamp=105e8bb5...`, **87/87** tests).
+- **Cross-OS CI, macOS Hardening & Docs (`75bdf02`, `18ed8c1`, `860cd26`, `c131caa`, `15b7b69`, `10ca8df`, `0af3dde`):** Hardened macOS scanner/allowlist and Law G4 MCP error handling, added the 3-OS GitHub Actions workflow (`.github/workflows/ci.yml`), read Linux `/proc/self/status` real UID with canonical root-owned `trusted_unix_sys_bin` (`src/allowlist_sig.rs`), disabled git auto-maintenance lock races (`src/git_exec.rs`), and added plain-English `README.md` + technical `AGENTS.md`.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added
