@@ -28,8 +28,8 @@ use crate::velum::root::{normalize_separators, strip_verbatim_prefix};
 
 const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
 const SUITE_TOOL_STATE_DIRS: &str = ".adsertio .atlas .bilanx .certum .chisel .coordinationhub \
-.fabrica .legatus .libellus .limes .mem-harness .praxis .probatio .relatum \
-.sigillum .stele-context .trammel .vigil .wikifier";
+.fabrica .hub .legatus .libellus .limes .mem-harness .mnema .praxis .probatio .relatum .sigillum \
+.stele .stele-context .swarmnotes .swarmwork .trammel .vigil .wikifier .wikifier_staging _harness";
 
 /// Git provenance pair stamping HEAD commit and exact working-tree hash.
 #[derive(Debug, Clone, PartialEq, Eq)]

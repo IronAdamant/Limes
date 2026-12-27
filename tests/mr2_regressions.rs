@@ -278,3 +278,82 @@ fn mr2_s_7_limes_excludes_all_19_suite_tool_state_dotdirs_from_git_tree() {
         "untracked suite tool dotdirs must not pollute Limes git_tree"
     );
 }
+
+#[test]
+fn cold_repo_readonly_and_absent_info_exclude_ignores_all_sibling_tool_stores() {
+    let repo = TempRepo::new("cold-exclude");
+    repo.write(
+        "Cargo.toml",
+        "[package]\nname = \"colddemo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    repo.write("src/lib.rs", "pub fn clean() -> u32 { 1 }\n");
+    repo.commit_all("init");
+    let head_tree = run_git(&repo.0, &["rev-parse", "HEAD^{tree}"]);
+
+    // Make `.git/info/exclude` empty and read-only (`0444`), simulating `legatus wrap`.
+    let info_exclude = repo.0.join(".git/info/exclude");
+    fs::write(&info_exclude, "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&info_exclude, fs::Permissions::from_mode(0o444)).unwrap();
+    }
+    #[cfg(not(unix))]
+    {
+        let mut perms = fs::metadata(&info_exclude).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&info_exclude, perms).unwrap();
+    }
+
+    for rel in [
+        ".adsertio/claims/c1.md",
+        ".libellus/notes/n1.md",
+        ".swarmnotes/r1.md",
+        ".swarmwork/w1.txt",
+        ".wikifier_staging/wk_cache",
+        ".hub/state.json",
+        ".stele/idx",
+        ".mnema/db",
+        "_harness/ready.json",
+        ".trammel",
+    ] {
+        repo.write(rel, "tool-state\n");
+    }
+
+    let prov_ro = LedgerReporter::stamp_provenance(&repo.0);
+    assert_eq!(
+        prov_ro.git_tree, head_tree,
+        "read-only empty .git/info/exclude must not let sibling tool stores pollute Limes git_tree"
+    );
+
+    // Restore writability, remove `.git/info/exclude`, and re-verify absent exclude behavior.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&info_exclude, fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    #[cfg(not(unix))]
+    {
+        #[allow(clippy::permissions_set_readonly_false)]
+        {
+            let mut perms = fs::metadata(&info_exclude).unwrap().permissions();
+            perms.set_readonly(false);
+            fs::set_permissions(&info_exclude, perms).unwrap();
+        }
+    }
+    fs::remove_file(&info_exclude).unwrap();
+
+    let prov_absent = LedgerReporter::stamp_provenance(&repo.0);
+    assert_eq!(
+        prov_absent.git_tree, head_tree,
+        "absent .git/info/exclude must not let sibling tool stores pollute Limes git_tree"
+    );
+
+    // Real untracked source file MUST still change `git_tree`.
+    repo.write("src/extra.rs", "pub fn extra() -> u32 { 2 }\n");
+    let prov_dirty = LedgerReporter::stamp_provenance(&repo.0);
+    assert_ne!(
+        prov_dirty.git_tree, head_tree,
+        "real untracked source file src/extra.rs must change Limes git_tree"
+    );
+}

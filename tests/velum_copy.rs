@@ -1,4 +1,4 @@
-//! Cryptographic SHA-256 parity test pinning embedded `src/velum/` to `Velum v0.3.6`.
+//! Cryptographic SHA-256 parity test pinning embedded `src/velum/` to `Velum v0.3.7`.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -6,7 +6,7 @@ use std::path::Path;
 
 use limes::velum::crypto::sha256_hex;
 
-/// Exact per-file CRLF-normalized SHA-256 digests from `Velum/conformance/core-stamps.txt` (v0.3.6).
+/// Exact per-file CRLF-normalized SHA-256 digests from `Velum/conformance/core-stamps.txt` (v0.3.7).
 const EXPECTED_VELUM_0_3_6: &[(&str, &str)] = &[
     (
         "compact.rs",
@@ -58,7 +58,7 @@ const EXPECTED_VELUM_0_3_6: &[(&str, &str)] = &[
     ),
     (
         "root.rs",
-        "68f079699ed93cf8ae4d88c301e2e746e990a2aaf5822d8ab472df74dfcb7005",
+        "ebdcda4c99278045fa92a9e3bb2ef85baf5fdcb4977de1622b775f39841ce6d1",
     ),
     (
         "stamp.rs",
@@ -126,7 +126,7 @@ fn embedded_velum_subset_matches_v0_3_6_hashes_verbatim() {
     expected_files.insert("mod.rs".to_string());
     assert_eq!(
         actual_files, expected_files,
-        "src/velum/ file set must match the exact 21-file Velum v0.3.6 subset"
+        "src/velum/ file set must match the exact 21-file Velum v0.3.7 subset"
     );
 
     for &(file, expected_hash) in EXPECTED_VELUM_0_3_6 {
@@ -134,7 +134,7 @@ fn embedded_velum_subset_matches_v0_3_6_hashes_verbatim() {
         let actual = sha256_hex(&normalize_crlf(&bytes));
         assert_eq!(
             actual, expected_hash,
-            "src/velum/{file} drifted from Velum v0.3.6 stamp"
+            "src/velum/{file} drifted from Velum v0.3.7 stamp"
         );
     }
 
